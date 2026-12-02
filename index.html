@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Mis Entrenos</title>
+<meta name="theme-color" content="#0F0F0F">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Mis Entrenos">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icono-32.png" sizes="32x32">
+<link rel="apple-touch-icon" href="icons/icono-180.png">
+<style>
+  html,body{margin:0;height:100%;background:#0F0F0F;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+  #splash{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px}
+  #splash img{width:96px;height:96px;border-radius:22px}
+  #splash .bar{width:120px;height:3px;border-radius:2px;background:#222;overflow:hidden}
+  #splash .bar i{display:block;width:40%;height:100%;background:#E8B007;animation:ir 1s ease-in-out infinite}
+  @keyframes ir{0%{transform:translateX(-100%)}100%{transform:translateX(300%)}}
+  #splash .msg{font-size:13px;color:#888;text-align:center;padding:0 30px;line-height:1.4}
+  #splash button{background:#E8B007;color:#111;border:0;border-radius:10px;padding:12px 22px;font-weight:700;font-size:15px}
+</style>
+<script>
+/* ===== Mis Entrenos · app instalable =====
+   La app real vive en Google Apps Script (tu hoja). Este cargador:
+   1) muestra la última versión guardada en el móvil al instante,
+   2) descarga en segundo plano la versión publicada en Google para la próxima vez,
+   3) hace que las llamadas de la app vayan a tu Google Apps Script por internet. */
+var API = 'https://script.google.com/macros/s/AKfycbw525ghmp1cFMr7G8_hZ3QiX7Raixyp5HRoRmiZELXzC3PfC8hL6fKBc_kUVFsiarP9/exec';
+var CLAVE = 'app_html_v1';
+
+function llamar(fn, args) {
+  var ctl = ('AbortController' in window) ? new AbortController() : null;
+  var t = ctl ? setTimeout(function(){ ctl.abort(); }, 45000) : null;
+  return fetch(API, {
+    method: 'POST', redirect: 'follow', signal: ctl ? ctl.signal : undefined,
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },          // petición simple: sin "preflight" CORS
+    body: JSON.stringify({ fn: fn, args: args || [] })
+  }).then(function (r) {
+    if (!r.ok) throw new Error('Error de red (' + r.status + ')');
+    return r.json();
+  }).then(function (j) {
+    if (t) clearTimeout(t);
+    if (!j || !j.ok) throw new Error((j && j.error) || 'Error del servidor');
+    return j.r;
+  }, function (e) {
+    if (t) clearTimeout(t);
+    if (e && e.name === 'AbortError') throw new Error('Tiempo de espera agotado (timeout)');
+    throw new Error((e && e.message) || 'Failed to fetch');
+  });
+}
+
+/* Sustituye a google.script.run dentro de la app: misma forma de uso que en Apps Script */
+function puente() {
+  function runner(ok, fail) {
+    return new Proxy({}, { get: function (t, k) {
+      if (k === 'withSuccessHandler') return function (f) { return runner(f, fail); };
+      if (k === 'withFailureHandler') return function (f) { return runner(ok, f); };
+      if (k === 'withUserObject') return function () { return runner(ok, fail); };
+      return function () {
+        var args = Array.prototype.slice.call(arguments);
+        llamar(k, args).then(function (r) { ok && ok(r); }, function (e) { fail && fail(e); });
+      };
+    }});
+  }
+  window.google = window.google || {}; window.google.script = { run: runner(null, null) };
+  window.ES_APP_INSTALADA = true;
+}
+var PUENTE = 'var API=' + JSON.stringify(API) + ';\n' + llamar.toString() + '\n(' + puente.toString() + ')();';
+
+var CABECERA = [
+  '<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">',
+  '<meta name="theme-color" content="#0F0F0F">',
+  '<meta name="apple-mobile-web-app-capable" content="yes">',
+  '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">',
+  '<link rel="manifest" href="manifest.webmanifest">',
+  '<link rel="icon" href="icons/icono-32.png" sizes="32x32">',
+  '<link rel="apple-touch-icon" href="icons/icono-180.png">',
+  '<title>Mis Entrenos</title>',
+  '<style>body{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}</style>',
+  '<scr' + 'ipt>' + PUENTE + '</scr' + 'ipt>'
+].join('');
+
+function arrancar(html) {
+  if (document.readyState === 'loading') {          // esperar a que termine de cargar el cargador
+    return document.addEventListener('DOMContentLoaded', function () { setTimeout(function () { arrancar(html); }, 0); });
+  }
+  var h = html.indexOf('<head>') >= 0 ? html.replace('<head>', '<head>' + CABECERA)
+                                       : CABECERA + html;
+  document.open(); document.write(h); document.close();
+}
+function guardarCopia(html) { try { localStorage.setItem(CLAVE, html); localStorage.setItem(CLAVE + '_t', Date.now()); } catch (e) {} }
+function leerCopia() { try { return localStorage.getItem(CLAVE); } catch (e) { return null; } }
+
+function descargar() { return llamar('appHtml', []).then(function (html) { if (typeof html === 'string' && html.length > 1000) return html; throw new Error('Versión vacía'); }); }
+
+(function () {
+  var copia = leerCopia();
+  if (copia) {
+    arrancar(copia);                                   // abre al instante con la versión guardada
+    descargar().then(function (nueva) {                // y actualiza para la próxima vez
+      if (nueva !== copia) { guardarCopia(nueva); try { sessionStorage.setItem('app_nueva', '1'); } catch (e) {} }
+    }).catch(function () {});
+  } else {
+    window.addEventListener('DOMContentLoaded', function () {
+      descargar().then(function (html) { guardarCopia(html); arrancar(html); })
+        .catch(function (e) {
+          document.getElementById('msg').innerHTML = 'No se pudo cargar la app.<br>Comprueba tu conexión a internet.';
+          document.getElementById('reint').style.display = '';
+          document.querySelector('.bar').style.display = 'none';
+        });
+    });
+  }
+  if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('sw.js').catch(function () {}); } catch (e) {} }
+})();
+</script>
+</head>
+<body>
+<div id="splash">
+  <img src="icons/icono-192.png" alt="">
+  <div class="bar"><i></i></div>
+  <div class="msg" id="msg">Preparando la app…</div>
+  <button id="reint" style="display:none" onclick="location.reload()">Reintentar</button>
+</div>
+</body>
+</html>
